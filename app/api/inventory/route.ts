@@ -1,5 +1,6 @@
 import { connectDB } from "@/lib/mongodb";
 import { getUserWarehouseId, requireSessionUser } from "@/lib/auth";
+import { buildSearchTokenRegexes } from "@/lib/search";
 import Inventory from "@/models/Inventory";
 import Product from "@/models/Product";
 import Warehouse from "@/models/Warehouse";
@@ -47,24 +48,34 @@ export async function GET(request: Request) {
             filter.productId = { $in: products.map((product) => product._id) };
         }
 
-        // Treat the query as literal text, including punctuation in names and SKUs.
+        // Space & separator-insensitive search across product, rack, and warehouse fields.
         if (queryParam?.trim()) {
-            const regex = new RegExp(queryParam.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-            const [matchingProducts, matchingRacks, matchingWarehouses] = await Promise.all([
-                Product.find({ $or: [{ name: regex }, { sku: regex }, { sellerName: regex }, { category: regex }] }).select("_id"),
-                Rack.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
-                Warehouse.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
-            ]);
+            const tokenRegexes = buildSearchTokenRegexes(queryParam);
+            const tokenOrClauses = await Promise.all(
+                tokenRegexes.map(async (regex) => {
+                    const [matchingProducts, matchingRacks, matchingWarehouses] = await Promise.all([
+                        Product.find({ $or: [{ name: regex }, { sku: regex }, { sellerName: regex }, { category: regex }, { serialNumber: regex }] }).select("_id"),
+                        Rack.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
+                        Warehouse.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
+                    ]);
 
-            const pIds = matchingProducts.map((p) => p._id);
-            const rIds = matchingRacks.map((r) => r._id);
-            const wIds = matchingWarehouses.map((w) => w._id);
+                    const pIds = matchingProducts.map((p) => p._id);
+                    const rIds = matchingRacks.map((r) => r._id);
+                    const wIds = matchingWarehouses.map((w) => w._id);
 
-            filter.$or = [
-                { productId: { $in: pIds } },
-                { rackId: { $in: rIds } },
-                { warehouseId: { $in: wIds } },
-            ];
+                    return [
+                        { productId: { $in: pIds } },
+                        { rackId: { $in: rIds } },
+                        { warehouseId: { $in: wIds } },
+                    ];
+                })
+            );
+
+            if (tokenOrClauses.length === 1) {
+                filter.$or = tokenOrClauses[0];
+            } else if (tokenOrClauses.length > 1) {
+                filter.$and = tokenOrClauses.map((clauses) => ({ $or: clauses }));
+            }
         }
 
         const pageParam = searchParams.get("page");

@@ -49,6 +49,7 @@ function setup(role = "ADMIN") {
     "@/lib/auth": { requireSessionUser: async () => ({ role }), getUserWarehouseId: () => [whA._id] },
     "@/lib/productStock": stock,
     "@/lib/productCondition": load("../lib/productCondition.ts"),
+    "@/lib/search": load("../lib/search.ts"),
     "@/models/Product": { updateMany: async () => ({}), find: filter => query([...catalog].reverse().filter(record => matches(record, filter))), countDocuments: () => assert.fail("Must paginate after grouping stock") },
     "@/models/Inventory": { find: filter => { calls.push(filter); return query(entries.filter(record => matches(record, filter))); } },
     "@/models/Warehouse": model([whA, whB]), "@/models/Zone": model([]), "@/models/Rack": model([rackA, rackB]),

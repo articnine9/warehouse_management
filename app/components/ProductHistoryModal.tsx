@@ -9,6 +9,7 @@ import Link from "next/link";
 import ProductMoveAction from "./ProductMoveAction";
 import ProductTypeBadge from "./ProductTypeBadge";
 import ProductPdfExportButton from "./ProductPdfExportButton";
+import { matchesSearch, prepareSearchQuery } from "@/lib/search";
 import {
   ArrowLeft,
   X,
@@ -553,6 +554,7 @@ export default function ProductHistoryModal({
 
   // Loan status filter & search
   const filteredLoanHistoryRows = useMemo(() => {
+    const prepared = prepareSearchQuery(loanSearchQuery);
     return loanHistoryRows.filter((row) => {
       if (loanStatusFilter !== "ALL") {
         if (loanStatusFilter === "ACTIVE" && row.status !== "Active") return false;
@@ -561,17 +563,18 @@ export default function ProductHistoryModal({
         if (loanStatusFilter === "EXTENDED" && row.status !== "Extended") return false;
       }
 
-      if (loanSearchQuery.trim()) {
-        const q = loanSearchQuery.toLowerCase().trim();
-        const matchesName = row.employeeName.toLowerCase().includes(q);
-        const matchesCode = row.employeeCode.toLowerCase().includes(q);
-        const matchesDept = row.employeeDepartment.toLowerCase().includes(q);
-        const matchesIssue = row.issueNumber.toLowerCase().includes(q);
-        const matchesRemarks = row.remarks.toLowerCase().includes(q);
-        const matchesAction = row.action.toLowerCase().includes(q);
-        if (!matchesName && !matchesCode && !matchesDept && !matchesIssue && !matchesRemarks && !matchesAction) {
-          return false;
-        }
+      if (
+        !prepared.isEmpty &&
+        !matchesSearch(prepared, [
+          row.employeeName,
+          row.employeeCode,
+          row.employeeDepartment,
+          row.issueNumber,
+          row.remarks,
+          row.action,
+        ])
+      ) {
+        return false;
       }
 
       return true;
@@ -592,19 +595,21 @@ export default function ProductHistoryModal({
   // Filtered Stock Movements in Product Tab
   const filteredMovements = useMemo(() => {
     if (!data?.movements) return [];
+    const prepared = prepareSearchQuery(movementSearchQuery);
     return data.movements.filter((m) => {
       if (movementTypeFilter !== "ALL" && m.movementType !== movementTypeFilter) return false;
-      if (movementSearchQuery.trim()) {
-        const q = movementSearchQuery.toLowerCase().trim();
-        const matchesReason = m.reason?.toLowerCase().includes(q);
-        const matchesRef = m.referenceNumber?.toLowerCase().includes(q);
-        const matchesNotes = m.notes?.toLowerCase().includes(q);
-        const matchesWh = m.warehouseName?.toLowerCase().includes(q);
-        const matchesRk = m.rackName?.toLowerCase().includes(q);
-        const matchesPerson = m.performedByName?.toLowerCase().includes(q);
-        if (!matchesReason && !matchesRef && !matchesNotes && !matchesWh && !matchesRk && !matchesPerson) {
-          return false;
-        }
+      if (
+        !prepared.isEmpty &&
+        !matchesSearch(prepared, [
+          m.reason,
+          m.referenceNumber,
+          m.notes,
+          m.warehouseName,
+          m.rackName,
+          m.performedByName,
+        ])
+      ) {
+        return false;
       }
       return true;
     });

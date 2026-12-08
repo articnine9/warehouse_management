@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, X, Check, Plus } from "lucide-react";
 import { useCanWrite } from "./AuthProvider";
+import { filterAndRankBySearch } from "@/lib/search";
 
 export type SelectOption = {
   value: string;
@@ -71,17 +72,15 @@ export default function SearchableSelect({
     [options, value]
   );
 
-  // Filter options based on search query
+  // Filter and rank options using space & separator-insensitive search
   const filteredOptions = useMemo(() => {
     if (!hasTyped || !searchQuery.trim()) return options;
-    const q = searchQuery.toLowerCase().trim();
-    return options.filter((opt) => {
-      const matchLabel = (opt.label || "").toLowerCase().includes(q);
-      const matchSub = opt.subLabel ? opt.subLabel.toLowerCase().includes(q) : false;
-      const matchBadge = opt.badge ? opt.badge.toLowerCase().includes(q) : false;
-      const matchVal = (opt.value || "").toLowerCase().includes(q);
-      return matchLabel || matchSub || matchBadge || matchVal;
-    });
+    return filterAndRankBySearch(
+      options,
+      searchQuery,
+      (opt) => [opt.label, opt.badge],
+      (opt) => [opt.subLabel, opt.value]
+    );
   }, [options, hasTyped, searchQuery]);
 
   // Dynamically calculate fixed viewport coordinates for portal rendering (always opens strictly downwards)

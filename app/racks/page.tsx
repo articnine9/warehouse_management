@@ -15,6 +15,7 @@ import RackDetailsModal from "@/app/components/RackDetailsModal";
 import AddRackModal from "@/app/components/AddRackModal";
 import AddWarehouseModal from "@/app/components/AddWarehouseModal";
 import AddZoneModal from "@/app/components/AddZoneModal";
+import { filterAndRankBySearch } from "@/lib/search";
 
 type Warehouse = {
   _id: string;
@@ -217,20 +218,18 @@ export default function RacksPage() {
         return String(zId) === String(filterZoneId);
       });
     }
-    // Filter by search query
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase().trim();
-      result = result.filter(
-        (r) =>
-          r.name.toLowerCase().includes(q) ||
-          r.code.toLowerCase().includes(q) ||
-          (r.warehouseId?.name && r.warehouseId.name.toLowerCase().includes(q)) ||
-          (r.warehouseId?.code && r.warehouseId.code.toLowerCase().includes(q)) ||
-          (r.zoneId?.name && r.zoneId.name.toLowerCase().includes(q)) ||
-          (r.zoneId?.code && r.zoneId.code.toLowerCase().includes(q))
-      );
-    }
-    return result;
+    // Filter and rank by search query (space & separator-insensitive)
+    return filterAndRankBySearch(
+      result,
+      searchQuery,
+      (r) => [r.name, r.code],
+      (r) => [
+        r.warehouseId?.name,
+        r.warehouseId?.code,
+        r.zoneId?.name,
+        r.zoneId?.code,
+      ]
+    );
   }, [racks, searchQuery, filterZoneId]);
 
   useEffect(() => {

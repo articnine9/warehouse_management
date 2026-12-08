@@ -1,5 +1,6 @@
 import { connectDB } from "@/lib/mongodb";
 import { requireSessionUser } from "@/lib/auth";
+import { buildMongoFieldSearchFilter } from "@/lib/search";
 import Employee from "@/models/Employee";
 import EmployeeIssue from "@/models/EmployeeIssue";
 import Warehouse from "@/models/Warehouse";
@@ -88,15 +89,17 @@ export async function GET(request: Request) {
     }
 
     if (query?.trim()) {
-      const regex = { $regex: query.trim(), $options: "i" };
-      filter.$or = [
-        { employeeCode: regex },
-        { name: regex },
-        { phone: regex },
-        { email: regex },
-        { department: regex },
-        { designation: regex },
-      ];
+      const searchFilter = buildMongoFieldSearchFilter(query, [
+        "employeeCode",
+        "name",
+        "phone",
+        "email",
+        "department",
+        "designation",
+      ]);
+      if (searchFilter) {
+        Object.assign(filter, searchFilter);
+      }
     }
 
     const employees = await Employee.find(filter)

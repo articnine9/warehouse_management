@@ -33,6 +33,7 @@ import {
 import ProtectedPage from "@/app/components/ProtectedPage";
 import Pagination from "@/app/components/Pagination";
 import ServiceCycleBadge from "@/app/components/ServiceCycleBadge";
+import { matchesSearch, prepareSearchQuery } from "@/lib/search";
 import IssueBillModal, { IssueBillData } from "@/app/components/IssueBillModal";
 
 interface EmployeeHistoryData {
@@ -282,16 +283,18 @@ export default function EmployeeDetailPage({
         end.setHours(23, 59, 59, 999);
         if (new Date(item.issuedAt) > end) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matches =
-          item.productName.toLowerCase().includes(q) ||
-          item.sku.toLowerCase().includes(q) ||
-          item.serialNumber?.toLowerCase().includes(q) ||
-          item.issueNumber.toLowerCase().includes(q) ||
-          item.warehouseName.toLowerCase().includes(q) ||
-          item.rackName.toLowerCase().includes(q);
-        if (!matches) return false;
+      if (
+        searchQuery.trim() &&
+        !matchesSearch(searchQuery, [
+          item.productName,
+          item.sku,
+          item.serialNumber,
+          item.issueNumber,
+          item.warehouseName,
+          item.rackName,
+        ])
+      ) {
+        return false;
       }
       return true;
     });
@@ -300,6 +303,7 @@ export default function EmployeeDetailPage({
   // Filtered Returned Items
   const filteredReturnedAssets = useMemo(() => {
     if (!data) return [];
+    const prepared = prepareSearchQuery(searchQuery);
     return data.returnedAssets.filter((item) => {
       if (startDate) {
         const dateToCheck = item.returnedAt || item.issuedAt;
@@ -311,16 +315,18 @@ export default function EmployeeDetailPage({
         const dateToCheck = item.returnedAt || item.issuedAt;
         if (new Date(dateToCheck) > end) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matches =
-          item.productName.toLowerCase().includes(q) ||
-          item.sku.toLowerCase().includes(q) ||
-          item.serialNumber?.toLowerCase().includes(q) ||
-          item.issueNumber.toLowerCase().includes(q) ||
-          item.warehouseName.toLowerCase().includes(q) ||
-          item.rackName.toLowerCase().includes(q);
-        if (!matches) return false;
+      if (
+        !prepared.isEmpty &&
+        !matchesSearch(prepared, [
+          item.productName,
+          item.sku,
+          item.serialNumber,
+          item.issueNumber,
+          item.warehouseName,
+          item.rackName,
+        ])
+      ) {
+        return false;
       }
       return true;
     });
@@ -329,6 +335,7 @@ export default function EmployeeDetailPage({
   // Combined All Items History (Ever Taken: Active + Returned)
   const combinedAllItems = useMemo<UnifiedAssetItem[]>(() => {
     if (!data) return [];
+    const prepared = prepareSearchQuery(searchQuery);
     const active: UnifiedAssetItem[] = data.activeAssets.map((a) => ({
       ...a,
       isReturned: false,
@@ -357,14 +364,18 @@ export default function EmployeeDetailPage({
         end.setHours(23, 59, 59, 999);
         if (new Date(item.issuedAt) > end) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matches =
-          item.productName.toLowerCase().includes(q) ||
-          item.sku.toLowerCase().includes(q) ||
-          item.serialNumber?.toLowerCase().includes(q) ||
-          item.issueNumber.toLowerCase().includes(q);
-        if (!matches) return false;
+      if (
+        !prepared.isEmpty &&
+        !matchesSearch(prepared, [
+          item.productName,
+          item.sku,
+          item.serialNumber,
+          item.issueNumber,
+          item.warehouseName,
+          item.rackName,
+        ])
+      ) {
+        return false;
       }
       return true;
     });
@@ -373,6 +384,7 @@ export default function EmployeeDetailPage({
   // Filtered Issue Slips
   const filteredSlips = useMemo(() => {
     if (!data) return [];
+    const prepared = prepareSearchQuery(searchQuery);
     return data.issueSlips.filter((slip) => {
       if (startDate) {
         if (new Date(slip.date) < new Date(startDate)) return false;
@@ -382,14 +394,16 @@ export default function EmployeeDetailPage({
         end.setHours(23, 59, 59, 999);
         if (new Date(slip.date) > end) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matches =
-          slip.issueNumber.toLowerCase().includes(q) ||
-          slip.reason.toLowerCase().includes(q) ||
-          slip.notes?.toLowerCase().includes(q) ||
-          slip.issuedByName?.toLowerCase().includes(q);
-        if (!matches) return false;
+      if (
+        !prepared.isEmpty &&
+        !matchesSearch(prepared, [
+          slip.issueNumber,
+          slip.reason,
+          slip.notes,
+          slip.issuedByName,
+        ])
+      ) {
+        return false;
       }
       return true;
     });
@@ -398,19 +412,17 @@ export default function EmployeeDetailPage({
   // Filtered Services
   const filteredServices = useMemo(() => {
     if (!data) return [];
-    return data.serviceHistory.filter((s) => {
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        return (
-          s.productName.toLowerCase().includes(q) ||
-          s.sku.toLowerCase().includes(q) ||
-          s.serialNumber?.toLowerCase().includes(q) ||
-          s.issueNumber.toLowerCase().includes(q) ||
-          s.notes?.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
+    const prepared = prepareSearchQuery(searchQuery);
+    if (prepared.isEmpty) return data.serviceHistory;
+    return data.serviceHistory.filter((s) =>
+      matchesSearch(prepared, [
+        s.productName,
+        s.sku,
+        s.serialNumber,
+        s.issueNumber,
+        s.notes,
+      ])
+    );
   }, [data, searchQuery]);
 
   // Paginated View

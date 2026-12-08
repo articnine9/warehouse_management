@@ -27,6 +27,7 @@ import WarningPopup from "@/app/components/WarningPopup";
 import SearchableSelect, { SelectOption } from "@/app/components/SearchableSelect";
 import AddUserModal from "@/app/components/AddUserModal";
 import AddDepartmentModal from "@/app/components/AddDepartmentModal";
+import { filterAndRankBySearch } from "@/lib/search";
 
 type Warehouse = {
   _id: string;
@@ -193,25 +194,26 @@ export default function UsersPage() {
     return { total, active, inactive, withAssets, totalAssignedAssets };
   }, [users]);
 
-  // Filtering
+  // Filtering & relevance ranking
   const filteredUsers = useMemo(() => {
-    return users.filter((u) => {
+    const scoped = users.filter((u) => {
       if (statusFilter !== "ALL" && u.status !== statusFilter) return false;
       if (departmentFilter !== "ALL" && u.department !== departmentFilter) return false;
-
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const code = u.userCode || u.employeeCode || "";
-        const matchesName = u.name.toLowerCase().includes(q);
-        const matchesCode = code.toLowerCase().includes(q);
-        const matchesDept = u.department.toLowerCase().includes(q);
-        const matchesDesig = u.designation.toLowerCase().includes(q);
-        const matchesPhone = u.phone.toLowerCase().includes(q);
-        const matchesEmail = u.email.toLowerCase().includes(q);
-        return matchesName || matchesCode || matchesDept || matchesDesig || matchesPhone || matchesEmail;
-      }
       return true;
     });
+    return filterAndRankBySearch(
+      scoped,
+      searchQuery,
+      (u) => [u.name, u.userCode || u.employeeCode],
+      (u) => [
+        u.department,
+        u.designation,
+        u.phone,
+        u.email,
+        u.warehouse?.name,
+        u.warehouse?.code,
+      ]
+    );
   }, [users, statusFilter, departmentFilter, searchQuery]);
 
   // Pagination

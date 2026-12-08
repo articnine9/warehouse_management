@@ -38,6 +38,7 @@ import Pagination from "@/app/components/Pagination";
 import ProductMoveAction from "@/app/components/ProductMoveAction";
 import ProductTypeBadge from "@/app/components/ProductTypeBadge";
 import ProductPdfExportButton from "@/app/components/ProductPdfExportButton";
+import { matchesSearch, prepareSearchQuery } from "@/lib/search";
 
 interface ProductHistoryData {
   product: {
@@ -285,16 +286,18 @@ export default function ProductDetailPage({
         end.setHours(23, 59, 59, 999);
         if (new Date(ev.date) > end) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matches =
-          ev.title.toLowerCase().includes(q) ||
-          (ev.subtitle && ev.subtitle.toLowerCase().includes(q)) ||
-          (ev.entityName && ev.entityName.toLowerCase().includes(q)) ||
-          (ev.location && ev.location.toLowerCase().includes(q)) ||
-          (ev.notes && ev.notes.toLowerCase().includes(q)) ||
-          (ev.referenceNumber && ev.referenceNumber.toLowerCase().includes(q));
-        if (!matches) return false;
+      if (
+        searchQuery.trim() &&
+        !matchesSearch(searchQuery, [
+          ev.title,
+          ev.subtitle,
+          ev.entityName,
+          ev.location,
+          ev.notes,
+          ev.referenceNumber,
+        ])
+      ) {
+        return false;
       }
       return true;
     });
@@ -318,6 +321,7 @@ export default function ProductDetailPage({
   // Filtered Employee Holders
   const filteredHolders = useMemo(() => {
     if (!data) return [];
+    const prepared = prepareSearchQuery(searchQuery);
     return data.employeeHolders.filter((h) => {
       if (statusFilter !== "ALL") {
         if (statusFilter === "ACTIVE" && h.holdingStatus === "RETURNED") return false;
@@ -329,14 +333,18 @@ export default function ProductDetailPage({
         end.setHours(23, 59, 59, 999);
         if (new Date(h.issueDate) > end) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matches =
-          h.employeeName.toLowerCase().includes(q) ||
-          (h.employeeDepartment && h.employeeDepartment.toLowerCase().includes(q)) ||
-          h.issueNumber.toLowerCase().includes(q) ||
-          (h.serialNumber && h.serialNumber.toLowerCase().includes(q));
-        if (!matches) return false;
+      if (
+        !prepared.isEmpty &&
+        !matchesSearch(prepared, [
+          h.employeeName,
+          h.employeeDepartment,
+          h.issueNumber,
+          h.serialNumber,
+          h.warehouseName,
+          h.rackName,
+        ])
+      ) {
+        return false;
       }
       return true;
     });
@@ -345,6 +353,7 @@ export default function ProductDetailPage({
   // Filtered Movements
   const filteredMovements = useMemo(() => {
     if (!data) return [];
+    const prepared = prepareSearchQuery(searchQuery);
     return data.movements.filter((m) => {
       if (statusFilter !== "ALL" && m.movementType !== statusFilter) return false;
       if (startDate && new Date(m.createdAt) < new Date(startDate)) return false;
@@ -353,15 +362,17 @@ export default function ProductDetailPage({
         end.setHours(23, 59, 59, 999);
         if (new Date(m.createdAt) > end) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matches =
-          m.reason.toLowerCase().includes(q) ||
-          (m.entityName && m.entityName.toLowerCase().includes(q)) ||
-          (m.referenceNumber && m.referenceNumber.toLowerCase().includes(q)) ||
-          (m.warehouseName && m.warehouseName.toLowerCase().includes(q)) ||
-          (m.rackName && m.rackName.toLowerCase().includes(q));
-        if (!matches) return false;
+      if (
+        !prepared.isEmpty &&
+        !matchesSearch(prepared, [
+          m.reason,
+          m.entityName,
+          m.referenceNumber,
+          m.warehouseName,
+          m.rackName,
+        ])
+      ) {
+        return false;
       }
       return true;
     });

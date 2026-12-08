@@ -23,6 +23,7 @@ import {
   Loader2,
 } from "lucide-react";
 import ProtectedPage from "@/app/components/ProtectedPage";
+import { matchesSearch, prepareSearchQuery } from "@/lib/search";
 import { useAuth } from "@/app/components/AuthProvider";
 import Pagination from "@/app/components/Pagination";
 import WarningPopup from "@/app/components/WarningPopup";
@@ -44,17 +45,18 @@ function getMatchingItems(
   stFilter: string,
   search: string
 ): SelectedLineItem[] {
-  const q = search.trim().toLowerCase();
-  const issueMatchesSearch =
-    !q ||
-    issue.issueNumber.toLowerCase().includes(q) ||
-    issue.employeeName.toLowerCase().includes(q) ||
-    issue.employeeEmail.toLowerCase().includes(q) ||
-    issue.employeePhone?.toLowerCase().includes(q) ||
-    issue.employeeDepartment?.toLowerCase().includes(q) ||
-    issue.siteName?.toLowerCase().includes(q) ||
-    (reasonLabels[issue.reason] || issue.reason).toLowerCase().includes(q) ||
-    issue.issuedByName?.toLowerCase().includes(q);
+  const prepared = prepareSearchQuery(search);
+  const issueFields = [
+    issue.issueNumber,
+    issue.employeeName,
+    issue.employeeEmail,
+    issue.employeePhone,
+    issue.employeeDepartment,
+    issue.siteName,
+    reasonLabels[issue.reason] || issue.reason,
+    issue.issuedByName,
+  ];
+  const issueMatchesSearch = prepared.isEmpty || matchesSearch(prepared, issueFields);
 
   return issue.items.filter((item) => {
     // 1. Status Filter
@@ -68,14 +70,16 @@ function getMatchingItems(
     if (typeFilter === "REUSABLE" && !isReusable) return false;
     if (typeFilter === "NON_REUSABLE" && isReusable) return false;
 
-    // 3. Search query: if search query didn't match issue globally, item must match
-    if (q && !issueMatchesSearch) {
-      const matchItem =
-        item.productName.toLowerCase().includes(q) ||
-        item.sku.toLowerCase().includes(q) ||
-        item.serialNumber?.toLowerCase().includes(q) ||
-        item.warehouseName?.toLowerCase().includes(q) ||
-        item.rackName?.toLowerCase().includes(q);
+    // 3. Search query: match across item fields and combined issue+item fields (e.g. "jervin 32mm")
+    if (!prepared.isEmpty && !issueMatchesSearch) {
+      const matchItem = matchesSearch(prepared, [
+        ...issueFields,
+        item.productName,
+        item.sku,
+        item.serialNumber,
+        item.warehouseName,
+        item.rackName,
+      ]);
       if (!matchItem) return false;
     }
 

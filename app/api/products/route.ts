@@ -2,6 +2,12 @@ import { connectDB } from "@/lib/mongodb";
 import { getUserWarehouseId, requireSessionUser } from "@/lib/auth";
 import { productStockStatus } from "@/lib/productStock";
 import { validConditionQuantities } from "@/lib/productCondition";
+import {
+  buildMongoTokenRegexes,
+  buildSearchTokenRegexes,
+  prepareSearchQuery,
+  scoreSearchMatch,
+} from "@/lib/search";
 import type { ProductExportLocation } from "@/lib/productExportTypes";
 import Product from "@/models/Product";
 import ProductHistory from "@/models/ProductHistory";
@@ -31,62 +37,65 @@ export async function GET(request: Request) {
     const stockView = exportView || searchParams.get("view") === "stock";
     const checkNameParam = exportView ? null : searchParams.get("checkName");
     if (checkNameParam?.trim()) {
-      const trimmed = checkNameParam.trim();
-      const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      // Partial match: find products whose name contains the search term
-      const existingProducts = await Product.find({
-        name: { $regex: new RegExp(escaped, "i") },
-      })
-        .limit(5)
-        .sort({ name: 1 });
-      if (existingProducts.length > 0) {
-        const productIds = existingProducts.map((p) => p._id);
-        const inventories = await Inventory.find({ productId: { $in: productIds } })
-          .populate("warehouseId", "name code")
-          .populate({
-            path: "rackId",
-            select: "name code zoneId",
-            populate: {
-              path: "zoneId",
-              select: "name code",
-            },
-          });
-        const enriched = existingProducts.map((p) => {
-          const pid = p._id.toString();
-          const prodInvs = inventories.filter(
-            (inv) => inv.productId.toString() === pid
-          );
-          const totalStock = prodInvs.reduce((sum, inv) => sum + (inv.quantity || 0), 0);
-          const locations = prodInvs.map((inv) => {
-            const w = inv.warehouseId as any;
-            const r = inv.rackId as any;
-            const z = r?.zoneId as any;
+      const tokenRegexes = buildSearchTokenRegexes(checkNameParam);
+      if (tokenRegexes.length > 0) {
+        // Space & separator-insensitive partial match (e.g. "32mm" matches "32 mm")
+        const nameFilter =
+          tokenRegexes.length === 1
+            ? { name: { $regex: tokenRegexes[0] } }
+            : { $and: tokenRegexes.map((rx) => ({ name: { $regex: rx } })) };
+        const existingProducts = await Product.find(nameFilter)
+          .limit(5)
+          .sort({ name: 1 });
+        if (existingProducts.length > 0) {
+          const productIds = existingProducts.map((p) => p._id);
+          const inventories = await Inventory.find({ productId: { $in: productIds } })
+            .populate("warehouseId", "name code")
+            .populate({
+              path: "rackId",
+              select: "name code zoneId",
+              populate: {
+                path: "zoneId",
+                select: "name code",
+              },
+            });
+          const enriched = existingProducts.map((p) => {
+            const pid = p._id.toString();
+            const prodInvs = inventories.filter(
+              (inv) => inv.productId.toString() === pid
+            );
+            const totalStock = prodInvs.reduce((sum, inv) => sum + (inv.quantity || 0), 0);
+            const locations = prodInvs.map((inv) => {
+              const w = inv.warehouseId as any;
+              const r = inv.rackId as any;
+              const z = r?.zoneId as any;
+              return {
+                warehouseId: w?._id?.toString() || "",
+                warehouseName: w?.name || "Unassigned",
+                zoneId: z?._id?.toString() || (typeof r?.zoneId === "string" ? r.zoneId : ""),
+                zoneName: z?.name || "",
+                rackId: r?._id?.toString() || "",
+                rackName: r?.name || "Unassigned",
+                quantity: inv.quantity || 0,
+              };
+            });
             return {
-              warehouseId: w?._id?.toString() || "",
-              warehouseName: w?.name || "Unassigned",
-              zoneId: z?._id?.toString() || (typeof r?.zoneId === "string" ? r.zoneId : ""),
-              zoneName: z?.name || "",
-              rackId: r?._id?.toString() || "",
-              rackName: r?.name || "Unassigned",
-              quantity: inv.quantity || 0,
+              _id: pid,
+              name: p.name,
+              sku: p.sku,
+              category: p.category,
+              productType: p.productType,
+              price: p.price,
+              totalStock,
+              locations,
             };
           });
-          return {
-            _id: pid,
-            name: p.name,
-            sku: p.sku,
-            category: p.category,
-            productType: p.productType,
-            price: p.price,
-            totalStock,
-            locations,
-          };
-        });
-        return Response.json({
-          success: true,
-          exists: true,
-          products: enriched,
-        });
+          return Response.json({
+            success: true,
+            exists: true,
+            products: enriched,
+          });
+        }
       }
       return Response.json({ success: true, exists: false, products: [] });
     }
@@ -119,45 +128,58 @@ export async function GET(request: Request) {
       }
     }
     if (query?.trim()) {
-      const regex = { $regex: query.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
-      const [matchingWarehouses, matchingZones, matchingRacks] = await Promise.all([
-        Warehouse.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
-        Zone.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
-        Rack.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
-      ]);
-      const wIds = matchingWarehouses.map((w) => w._id);
-      const zIds = matchingZones.map((z) => z._id);
-      let racksInMatchingZones: any[] = [];
-      if (zIds.length) {
-        racksInMatchingZones = await Rack.find({ zoneId: { $in: zIds } }).select("_id");
-      }
-      const allRkIds = Array.from(
-        new Set([
-          ...matchingRacks.map((r) => r._id.toString()),
-          ...racksInMatchingZones.map((r) => r._id.toString()),
-        ])
+      const tokenRegexes = buildMongoTokenRegexes(query);
+      const staffScope =
+        stockView && user.role === "STAFF"
+          ? { warehouseId: { $in: getUserWarehouseId(user) } }
+          : {};
+
+      const tokenClauses = await Promise.all(
+        tokenRegexes.map(async (regex) => {
+          const [matchingWarehouses, matchingZones, matchingRacks] = await Promise.all([
+            Warehouse.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
+            Zone.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
+            Rack.find({ $or: [{ name: regex }, { code: regex }] }).select("_id"),
+          ]);
+          const wIds = matchingWarehouses.map((w) => w._id);
+          const zIds = matchingZones.map((z) => z._id);
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          let racksInMatchingZones: any[] = [];
+          if (zIds.length) {
+            racksInMatchingZones = await Rack.find({ zoneId: { $in: zIds } }).select("_id");
+          }
+          const allRkIds = Array.from(
+            new Set([
+              ...matchingRacks.map((r) => r._id.toString()),
+              ...racksInMatchingZones.map((r) => r._id.toString()),
+            ])
+          );
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          let invProductIds: any[] = [];
+          if (wIds.length || allRkIds.length) {
+            const invs = await Inventory.find({
+              ...staffScope,
+              $or: [
+                ...(wIds.length ? [{ warehouseId: { $in: wIds } }] : []),
+                ...(allRkIds.length ? [{ rackId: { $in: allRkIds } }] : []),
+              ],
+            }).select("productId");
+            invProductIds = invs.map((i) => i.productId);
+          }
+          return {
+            $or: [
+              { name: regex },
+              { sku: regex },
+              { sellerName: regex },
+              { category: regex },
+              { serialNumber: regex },
+              { description: regex },
+              ...(invProductIds.length ? [{ _id: { $in: invProductIds } }] : []),
+            ],
+          };
+        })
       );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let invProductIds: any[] = [];
-      if (wIds.length || allRkIds.length) {
-        const invs = await Inventory.find({
-          ...(stockView && user.role === "STAFF" ? { warehouseId: { $in: getUserWarehouseId(user) } } : {}),
-          $or: [
-            ...(wIds.length ? [{ warehouseId: { $in: wIds } }] : []),
-            ...(allRkIds.length ? [{ rackId: { $in: allRkIds } }] : []),
-          ],
-        }).select("productId");
-        invProductIds = invs.map((i) => i.productId);
-      }
-      andClauses.push({
-        $or: [
-          { name: regex },
-          { sku: regex },
-          { sellerName: regex },
-          { category: regex },
-          ...(invProductIds.length ? [{ _id: { $in: invProductIds } }] : []),
-        ],
-      });
+      andClauses.push(...tokenClauses);
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const filter: Record<string, any> = andClauses.length > 0 ? { $and: andClauses } : {};
@@ -234,14 +256,46 @@ export async function GET(request: Request) {
         scope: user.role === "STAFF" ? "ASSIGNED_WAREHOUSES" : "ALL_WAREHOUSES",
       } });
     }
+    // Rank enriched products by search relevance (exact/prefix/boundary matches first,
+    // preserving the original newest-first order on ties).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rankEnrichedProducts = (list: any[]) => {
+      const prepared = query ? prepareSearchQuery(query) : null;
+      if (!prepared || prepared.isEmpty || list.length <= 1) return list;
+      return [...list]
+        .map((product) => ({
+          product,
+          score: scoreSearchMatch(
+            prepared,
+            [product.name, product.sku],
+            [
+              product.category,
+              product.sellerName,
+              product.serialNumber,
+              product.description,
+              ...(product.locations || []).flatMap((loc: ProductExportLocation) => [
+                loc.warehouseName,
+                loc.warehouseCode,
+                loc.zoneName,
+                loc.rackName,
+                loc.rackCode,
+              ]),
+            ]
+          ),
+        }))
+        .sort((a, b) => b.score - a.score)
+        .map((entry) => entry.product);
+    };
     if (stockView) {
       // Group and filter the complete product before pagination. A product in
       // multiple racks must never consume several rows or cross page boundaries.
       const rawProducts = await Product.find(filter).populate("categoryId", "name code").sort({ createdAt: -1, _id: -1 });
       const status = searchParams.get("status") || "ALL";
-      const products = (await enrichProductsWithStock(rawProducts)).filter((product) =>
-        (user.role !== "STAFF" || product.locations.length > 0) &&
-        (status === "ALL" || (status === "LOW_OUT" ? product.stockStatus !== "AVAILABLE" : product.stockStatus === status))
+      const products = rankEnrichedProducts(
+        (await enrichProductsWithStock(rawProducts)).filter((product) =>
+          (user.role !== "STAFF" || product.locations.length > 0) &&
+          (status === "ALL" || (status === "LOW_OUT" ? product.stockStatus !== "AVAILABLE" : product.stockStatus === status))
+        )
       );
       const page = Math.max(1, Number.parseInt(pageParam || "1", 10) || 1);
       const limit = Math.min(100, Math.max(1, Number.parseInt(limitParam || "5", 10) || 5));
@@ -278,7 +332,7 @@ export async function GET(request: Request) {
       .sort({
         createdAt: -1,
       });
-    const products = await enrichProductsWithStock(rawProducts);
+    const products = rankEnrichedProducts(await enrichProductsWithStock(rawProducts));
     return Response.json({
       success: true,
       data: products,

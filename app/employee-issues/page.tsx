@@ -45,6 +45,7 @@ import {
   type InventoryItem,
   type SelectedLineItem,
 } from "./types";
+import { filterAndRankBySearch, matchesSearch, prepareSearchQuery, scoreSearchMatch } from "@/lib/search";
 
 /** Helper to filter line items inside an issue based on active filters */
 function getMatchingItems(
@@ -53,17 +54,18 @@ function getMatchingItems(
   stFilter: string,
   search: string
 ): SelectedLineItem[] {
-  const q = search.trim().toLowerCase();
-  const issueMatchesSearch =
-    !q ||
-    issue.issueNumber.toLowerCase().includes(q) ||
-    issue.employeeName.toLowerCase().includes(q) ||
-    issue.employeeEmail.toLowerCase().includes(q) ||
-    issue.employeePhone?.toLowerCase().includes(q) ||
-    issue.employeeDepartment?.toLowerCase().includes(q) ||
-    issue.siteName?.toLowerCase().includes(q) ||
-    (reasonLabels[issue.reason] || issue.reason).toLowerCase().includes(q) ||
-    issue.issuedByName?.toLowerCase().includes(q);
+  const prepared = prepareSearchQuery(search);
+  const issueFields = [
+    issue.issueNumber,
+    issue.employeeName,
+    issue.employeeEmail,
+    issue.employeePhone,
+    issue.employeeDepartment,
+    issue.siteName,
+    reasonLabels[issue.reason] || issue.reason,
+    issue.issuedByName,
+  ];
+  const issueMatchesSearch = prepared.isEmpty || matchesSearch(prepared, issueFields);
 
   return issue.items.filter((item) => {
     // 1. Status Filter
@@ -77,14 +79,16 @@ function getMatchingItems(
     if (typeFilter === "REUSABLE" && !isReusable) return false;
     if (typeFilter === "NON_REUSABLE" && isReusable) return false;
 
-    // 3. Search query: if search query didn't match issue globally, item must match
-    if (q && !issueMatchesSearch) {
-      const matchItem =
-        item.productName.toLowerCase().includes(q) ||
-        item.sku.toLowerCase().includes(q) ||
-        item.serialNumber?.toLowerCase().includes(q) ||
-        item.warehouseName?.toLowerCase().includes(q) ||
-        item.rackName?.toLowerCase().includes(q);
+    // 3. Search query: match across item fields and combined issue+item fields (e.g. "jervin 32mm")
+    if (!prepared.isEmpty && !issueMatchesSearch) {
+      const matchItem = matchesSearch(prepared, [
+        ...issueFields,
+        item.productName,
+        item.sku,
+        item.serialNumber,
+        item.warehouseName,
+        item.rackName,
+      ]);
       if (!matchItem) return false;
     }
 
@@ -326,38 +330,50 @@ function EmployeeIssuesContent() {
   }, [inventoryList]);
 
   const matchingEmployees = useMemo(() => {
-    if (!employeeSearchQuery.trim()) return employees;
-    const query = employeeSearchQuery.toLowerCase().trim();
-    return employees.filter(
-      (employee) =>
-        employee.name.toLowerCase().includes(query) ||
-        employee.employeeCode.toLowerCase().includes(query) ||
-        employee.phone.toLowerCase().includes(query) ||
-        employee.email.toLowerCase().includes(query) ||
-        employee.department.toLowerCase().includes(query) ||
-        employee.designation.toLowerCase().includes(query) ||
-        employee.warehouse?.name.toLowerCase().includes(query) ||
-        employee.warehouse?.code.toLowerCase().includes(query)
+    return filterAndRankBySearch(
+      employees,
+      employeeSearchQuery,
+      (employee) => [employee.name, employee.employeeCode],
+      (employee) => [
+        employee.phone,
+        employee.email,
+        employee.department,
+        employee.designation,
+        employee.warehouse?.name,
+        employee.warehouse?.code,
+      ]
     );
   }, [employees, employeeSearchQuery]);
 
   const matchingInventories = useMemo(() => {
-    if (!productSearchQuery.trim()) return sortedInventories;
-    const query = productSearchQuery.toLowerCase().trim();
-    return sortedInventories.filter((inventory) => {
+    const prepared = prepareSearchQuery(productSearchQuery);
+    if (prepared.isEmpty) return sortedInventories;
+    const scored: Array<{ inventory: InventoryItem; score: number; inStock: boolean }> = [];
+    for (const inventory of sortedInventories) {
       const product = inventory.productId;
-      if (!product) return false;
-      return (
-        product.name.toLowerCase().includes(query) ||
-        product.sku.toLowerCase().includes(query) ||
-        product.category?.toLowerCase().includes(query) ||
-        product.sellerName?.toLowerCase().includes(query) ||
-        inventory.warehouseId?.name?.toLowerCase().includes(query) ||
-        inventory.warehouseId?.code?.toLowerCase().includes(query) ||
-        inventory.rackId?.name?.toLowerCase().includes(query) ||
-        inventory.rackId?.code?.toLowerCase().includes(query)
+      if (!product) continue;
+      const score = scoreSearchMatch(
+        prepared,
+        [product.name, product.sku],
+        [
+          product.category,
+          product.sellerName,
+          product.serialNumber,
+          inventory.warehouseId?.name,
+          inventory.warehouseId?.code,
+          inventory.rackId?.name,
+          inventory.rackId?.code,
+        ]
       );
+      if (score > 0) {
+        scored.push({ inventory, score, inStock: (inventory.quantity || 0) > 0 });
+      }
+    }
+    scored.sort((a, b) => {
+      if (a.inStock !== b.inStock) return a.inStock ? -1 : 1;
+      return b.score - a.score;
     });
+    return scored.map((entry) => entry.inventory);
   }, [sortedInventories, productSearchQuery]);
 
   const lookupEmployee = useMemo(() => {

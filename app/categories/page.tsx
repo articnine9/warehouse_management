@@ -9,6 +9,7 @@ import { useAuth } from "@/app/components/AuthProvider";
 import Pagination from "@/app/components/Pagination";
 import WarningPopup from "@/app/components/WarningPopup";
 import AddCategoryModal from "@/app/components/AddCategoryModal";
+import { filterAndRankBySearch } from "@/lib/search";
 
 type Category = {
   _id: string;
@@ -150,13 +151,11 @@ export default function CategoriesPage() {
   }
 
   const filteredCategories = useMemo(() => {
-    if (!searchQuery.trim()) return categories;
-    const q = searchQuery.toLowerCase().trim();
-    return categories.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.code.toLowerCase().includes(q) ||
-        (c.description && c.description.toLowerCase().includes(q))
+    return filterAndRankBySearch(
+      categories,
+      searchQuery,
+      (c) => [c.name, c.code],
+      (c) => [c.description]
     );
   }, [categories, searchQuery]);
 

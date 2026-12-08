@@ -1,6 +1,7 @@
 import { requireWriteUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
 import { getUserWarehouseId, requireSessionUser } from "@/lib/auth";
+import { buildMongoFieldSearchFilter } from "@/lib/search";
 import Employee from "@/models/Employee";
 import EmployeeIssue, { IEmployeeIssueItem } from "@/models/EmployeeIssue";
 import Inventory from "@/models/Inventory";
@@ -89,15 +90,24 @@ export async function GET(request: Request) {
     const filter: Record<string, any> = {};
 
     if (query?.trim()) {
-      const regex = { $regex: query.trim(), $options: "i" };
-      filter.$or = [
-        { issueNumber: regex },
-        { employeeName: regex },
-        { employeeEmail: regex },
-        { reason: regex },
-        { siteName: regex },
-        { issuedByName: regex },
-      ];
+      const searchFilter = buildMongoFieldSearchFilter(query, [
+        "issueNumber",
+        "employeeName",
+        "employeeEmail",
+        "employeePhone",
+        "employeeDepartment",
+        "reason",
+        "siteName",
+        "issuedByName",
+        "items.productName",
+        "items.sku",
+        "items.serialNumber",
+        "items.warehouseName",
+        "items.rackName",
+      ]);
+      if (searchFilter) {
+        Object.assign(filter, searchFilter);
+      }
     }
 
     if (currentUser.role === "STAFF") {

@@ -13,6 +13,7 @@ import WarehouseDetailsModal from "@/app/components/WarehouseDetailsModal";
 import ZoneDetailsModal from "@/app/components/ZoneDetailsModal";
 import RackDetailsModal from "@/app/components/RackDetailsModal";
 import AddWarehouseModal from "@/app/components/AddWarehouseModal";
+import { filterAndRankBySearch } from "@/lib/search";
 
 type Warehouse = {
   _id: string;
@@ -153,13 +154,11 @@ export default function WarehousesPage() {
   }
 
   const filteredWarehouses = useMemo(() => {
-    if (!searchQuery.trim()) return warehouses;
-    const q = searchQuery.toLowerCase().trim();
-    return warehouses.filter(
-      (w) =>
-        w.name.toLowerCase().includes(q) ||
-        w.code.toLowerCase().includes(q) ||
-        (w.address && w.address.toLowerCase().includes(q))
+    return filterAndRankBySearch(
+      warehouses,
+      searchQuery,
+      (w) => [w.name, w.code],
+      (w) => [w.address]
     );
   }, [warehouses, searchQuery]);
 

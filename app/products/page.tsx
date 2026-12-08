@@ -21,6 +21,7 @@ import {
   CUSTOM_INTERVAL_VALUE,
   normalizeIntervalMonths,
 } from "@/lib/serviceCycle";
+import { filterAndRankBySearch } from "@/lib/search";
 
 type ProductLocation = {
   inventoryId?: string;
@@ -545,12 +546,11 @@ export default function ProductsPage() {
   }, [products, racks, zones]);
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
     const selectedCatObj = categories.find(
       (c) => c.name.toLowerCase() === selectedCategoryFilter.toLowerCase()
     );
 
-    return enrichedProducts.filter((p) => {
+    const scoped = enrichedProducts.filter((p) => {
       const pCatId = typeof p.categoryId === "object" ? p.categoryId?._id : p.categoryId;
       const matchesCategory =
         selectedCategoryFilter === "ALL" ||
@@ -576,22 +576,26 @@ export default function ProductsPage() {
               loc.zoneName.toLowerCase() === selectedZoneFilter.toLowerCase()
           ));
 
-      const matchesSearch =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        (p.sellerName && p.sellerName.toLowerCase().includes(q)) ||
-        (p.locations &&
-          p.locations.some(
-            (loc) =>
-              loc.warehouseName.toLowerCase().includes(q) ||
-              (loc.zoneName && loc.zoneName.toLowerCase().includes(q)) ||
-              loc.rackName.toLowerCase().includes(q)
-          ));
-
-      return matchesCategory && matchesWarehouse && matchesZone && matchesSearch;
+      return matchesCategory && matchesWarehouse && matchesZone;
     });
-  }, [enrichedProducts, selectedCategoryFilter, selectedWarehouseFilter, selectedZoneFilter, searchQuery]);
+
+    return filterAndRankBySearch(
+      scoped,
+      searchQuery,
+      (p) => [p.name, p.sku],
+      (p) => [
+        p.category,
+        p.sellerName,
+        p.serialNumber,
+        p.description,
+        ...(p.locations || []).flatMap((loc) => [
+          loc.warehouseName,
+          loc.zoneName,
+          loc.rackName,
+        ]),
+      ]
+    );
+  }, [enrichedProducts, categories, selectedCategoryFilter, selectedWarehouseFilter, selectedZoneFilter, searchQuery]);
 
   // Reset page on filter changes
   useEffect(() => {

@@ -9,6 +9,7 @@ import ProtectedPage from "@/app/components/ProtectedPage";
 import Pagination from "@/app/components/Pagination";
 import WarningPopup from "@/app/components/WarningPopup";
 import { useAuth } from "@/app/components/AuthProvider";
+import { filterAndRankBySearch } from "@/lib/search";
 
 type InventoryItem = {
   _id: string;
@@ -189,30 +190,29 @@ export default function BillingPage() {
     fetchInvoices();
   }, []);
 
-  const availableInventories = inventoryList.filter((inv) => inv.quantity > 0);
+  const availableInventories = useMemo(
+    () => inventoryList.filter((inv) => inv.quantity > 0),
+    [inventoryList]
+  );
   const currentSelectedInv = inventoryList.find((inv) => inv._id === selectedInventoryId);
 
-  // Filtered available inventories based on search query
-  const matchingInventories = availableInventories.filter((inv) => {
-    if (!productSearchQuery.trim()) return true;
-    const q = productSearchQuery.toLowerCase().trim();
-    const pName = inv.productId?.name?.toLowerCase() || "";
-    const pSku = inv.productId?.sku?.toLowerCase() || "";
-    const pCat = inv.productId?.category?.toLowerCase() || "";
-    const pSeller = inv.productId?.sellerName?.toLowerCase() || "";
-    const wName = inv.warehouseId?.name?.toLowerCase() || "";
-    const wCode = inv.warehouseId?.code?.toLowerCase() || "";
-    const rName = inv.rackId?.name?.toLowerCase() || "";
-    return (
-      pName.includes(q) ||
-      pSku.includes(q) ||
-      pCat.includes(q) ||
-      pSeller.includes(q) ||
-      wName.includes(q) ||
-      wCode.includes(q) ||
-      rName.includes(q)
+  // Filtered and relevance-ranked available inventories (space & separator-insensitive)
+  const matchingInventories = useMemo(() => {
+    return filterAndRankBySearch(
+      availableInventories,
+      productSearchQuery,
+      (inv) => [inv.productId?.name, inv.productId?.sku],
+      (inv) => [
+        inv.productId?.category,
+        inv.productId?.sellerName,
+        inv.productId?.price,
+        inv.warehouseId?.name,
+        inv.warehouseId?.code,
+        inv.rackId?.name,
+        inv.rackId?.code,
+      ]
     );
-  });
+  }, [availableInventories, productSearchQuery]);
 
   function handleSelectInventory(inv: InventoryItem) {
     setSelectedInventoryId(inv._id);
@@ -702,16 +702,16 @@ export default function BillingPage() {
 
       {/* Invoice History Section (Hidden on Print) */}
       {(() => {
-        const filteredInvoices = invoices.filter((inv) => {
-          if (!invoiceSearchQuery.trim()) return true;
-          const q = invoiceSearchQuery.toLowerCase().trim();
-          return (
-            inv.invoiceNumber.toLowerCase().includes(q) ||
-            inv.customerName.toLowerCase().includes(q) ||
-            (inv.customerPhone && inv.customerPhone.toLowerCase().includes(q)) ||
-            (inv.paymentMethod && inv.paymentMethod.toLowerCase().includes(q))
-          );
-        });
+        const filteredInvoices = filterAndRankBySearch(
+          invoices,
+          invoiceSearchQuery,
+          (inv) => [inv.invoiceNumber, inv.customerName],
+          (inv) => [
+            inv.customerPhone,
+            inv.paymentMethod,
+            ...(inv.items || []).flatMap((item) => [item.productName, item.sku]),
+          ]
+        );
 
         const start = (invoicePage - 1) * invoicePageSize;
         const paginatedInvoices = filteredInvoices.slice(start, start + invoicePageSize);

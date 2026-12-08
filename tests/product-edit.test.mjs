@@ -14,6 +14,8 @@ const productStock = {};
 new Function("exports", compiled("../lib/productStock.ts"))(productStock);
 const productCondition = {};
 new Function("exports", compiled("../lib/productCondition.ts"))(productCondition);
+const searchLib = {};
+new Function("exports", compiled("../lib/search.ts"))(searchLib);
 
 function setup(options = {}) {
   const writes = [];
@@ -65,6 +67,7 @@ function setup(options = {}) {
   const modules = {
     "@/lib/productStock": productStock,
     "@/lib/productCondition": productCondition,
+    "@/lib/search": searchLib,
     mongoose: { isValidObjectId },
     "@/lib/mongodb": { connectDB: async () => {} },
     "@/lib/auth": {

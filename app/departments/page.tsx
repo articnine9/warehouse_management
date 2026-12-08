@@ -9,6 +9,7 @@ import Pagination from "@/app/components/Pagination";
 import WarningPopup from "@/app/components/WarningPopup";
 import AddDepartmentModal from "@/app/components/AddDepartmentModal";
 import { useAuth } from "@/app/components/AuthProvider";
+import { filterAndRankBySearch } from "@/lib/search";
 
 type Department = {
   _id: string;
@@ -142,16 +143,16 @@ export default function DepartmentsPage() {
   }
 
   const filteredDepartments = useMemo(() => {
-    return departments.filter((d) => {
-      if (statusFilter !== "ALL" && d.status !== statusFilter) return false;
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase().trim();
-      return (
-        d.name.toLowerCase().includes(q) ||
-        (d.code && d.code.toLowerCase().includes(q)) ||
-        (d.description && d.description.toLowerCase().includes(q))
-      );
-    });
+    const scoped =
+      statusFilter === "ALL"
+        ? departments
+        : departments.filter((d) => d.status === statusFilter);
+    return filterAndRankBySearch(
+      scoped,
+      searchQuery,
+      (d) => [d.name, d.code],
+      (d) => [d.description]
+    );
   }, [departments, searchQuery, statusFilter]);
 
   const totalPages = Math.ceil(filteredDepartments.length / pageSize) || 1;

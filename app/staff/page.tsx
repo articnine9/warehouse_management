@@ -7,6 +7,7 @@ import ProtectedPage from "@/app/components/ProtectedPage";
 import Pagination from "@/app/components/Pagination";
 import { useAuth } from "@/app/components/AuthProvider";
 import WarningPopup from "@/app/components/WarningPopup";
+import { filterAndRankBySearch } from "@/lib/search";
 
 type WarehouseOption = {
   _id: string;
@@ -346,15 +347,16 @@ function StaffContent() {
 
   // Filtered staff members for admin
   const filteredStaff = useMemo(() => {
-    if (!staffSearchQuery.trim()) return staff;
-    const q = staffSearchQuery.toLowerCase().trim();
-    return staff.filter(
-      (m) =>
-        m.name.toLowerCase().includes(q) ||
-        m.email.toLowerCase().includes(q) ||
-        m.role.toLowerCase().includes(q) ||
-        (m.warehouse?.name && m.warehouse.name.toLowerCase().includes(q)) ||
-        (m.warehouse?.code && m.warehouse.code.toLowerCase().includes(q))
+    return filterAndRankBySearch(
+      staff,
+      staffSearchQuery,
+      (m) => [m.name, m.email],
+      (m) => [
+        m.role,
+        m.warehouse?.name,
+        m.warehouse?.code,
+        ...(m.warehouses || []).flatMap((w) => [w.name, w.code]),
+      ]
     );
   }, [staff, staffSearchQuery]);
 
@@ -369,28 +371,20 @@ function StaffContent() {
 
   // Filtered items for staff warehouse
   const filteredStaffStock = useMemo(() => {
-    return staffStock.filter((item) => {
-      let matchesStatus = true;
-      if (statusFilter === "AVAILABLE") matchesStatus = item.status === "AVAILABLE";
-      else if (statusFilter === "LOW_STOCK") matchesStatus = item.status === "LOW_STOCK";
-      else if (statusFilter === "OUT_OF_STOCK") matchesStatus = item.status === "OUT_OF_STOCK";
-      else if (statusFilter === "ATTENTION")
-        matchesStatus = item.status === "LOW_STOCK" || item.status === "OUT_OF_STOCK";
-
-      let matchesSearch = true;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        matchesSearch =
-          item.productName.toLowerCase().includes(q) ||
-          item.sku.toLowerCase().includes(q) ||
-          item.category.toLowerCase().includes(q) ||
-          item.sellerName.toLowerCase().includes(q) ||
-          item.rackName.toLowerCase().includes(q) ||
-          item.rackCode.toLowerCase().includes(q);
-      }
-
-      return matchesStatus && matchesSearch;
+    const scoped = staffStock.filter((item) => {
+      if (statusFilter === "AVAILABLE") return item.status === "AVAILABLE";
+      if (statusFilter === "LOW_STOCK") return item.status === "LOW_STOCK";
+      if (statusFilter === "OUT_OF_STOCK") return item.status === "OUT_OF_STOCK";
+      if (statusFilter === "ATTENTION")
+        return item.status === "LOW_STOCK" || item.status === "OUT_OF_STOCK";
+      return true;
     });
+    return filterAndRankBySearch(
+      scoped,
+      searchQuery,
+      (item) => [item.productName, item.sku],
+      (item) => [item.category, item.sellerName, item.rackName, item.rackCode]
+    );
   }, [staffStock, statusFilter, searchQuery]);
 
   useEffect(() => {

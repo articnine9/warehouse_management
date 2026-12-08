@@ -8,6 +8,7 @@ import Rack from "@/models/Rack";
 import Invoice, { type IInvoice } from "@/models/Invoice";
 import type { HydratedDocument } from "mongoose";
 import { resolveProductType } from "@/lib/productType";
+import { buildMongoFieldSearchFilter } from "@/lib/search";
 import StockMovement from "@/models/StockMovement";
 
 async function invoiceProductTypes(invoices: HydratedDocument<IInvoice>[]) {
@@ -38,13 +39,17 @@ export async function GET(request: NextRequest) {
     const filter: Record<string, any> = {};
 
     if (query?.trim()) {
-      const regex = { $regex: query.trim(), $options: "i" };
-      filter.$or = [
-        { invoiceNumber: regex },
-        { customerName: regex },
-        { customerPhone: regex },
-        { paymentMethod: regex },
-      ];
+      const searchFilter = buildMongoFieldSearchFilter(query, [
+        "invoiceNumber",
+        "customerName",
+        "customerPhone",
+        "paymentMethod",
+        "items.productName",
+        "items.sku",
+      ]);
+      if (searchFilter) {
+        Object.assign(filter, searchFilter);
+      }
     }
 
     if (pageParam || limitParam) {

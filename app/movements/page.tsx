@@ -98,6 +98,19 @@ export default function StockMovementsPage() {
   const [reason, setReason] = useState<string>("ALL");
   const [selectedWarehouse, setSelectedWarehouse] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>("");
+
+  // Debounce server-side search query (clear immediately when emptied)
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setDebouncedSearchQuery("");
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const { user } = useAuth();
   const isAdmin = user?.role === "ADMIN";
@@ -145,7 +158,7 @@ export default function StockMovementsPage() {
     }
   }
 
-  const fetchMovements = useCallback(async () => {
+  const fetchMovements = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -163,10 +176,11 @@ export default function StockMovementsPage() {
       if (movementType !== "ALL") params.set("type", movementType);
       if (reason !== "ALL") params.set("reason", reason);
       if (selectedWarehouse !== "ALL") params.set("warehouseId", selectedWarehouse);
-      if (searchQuery.trim()) params.set("q", searchQuery.trim());
+      if (debouncedSearchQuery.trim()) params.set("q", debouncedSearchQuery.trim());
 
-      const res = await fetch(`/api/movements?${params.toString()}`);
+      const res = await fetch(`/api/movements?${params.toString()}`, { signal });
       const json = await res.json();
+      if (signal?.aborted) return;
 
       if (json.success) {
         setMovements(json.data || []);
@@ -174,9 +188,10 @@ export default function StockMovementsPage() {
         if (json.pagination) setTotalCount(json.pagination.total);
       }
     } catch (e) {
+      if (signal?.aborted) return;
       console.error("Failed to load movements:", e);
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
   }, [
     currentPage,
@@ -188,7 +203,7 @@ export default function StockMovementsPage() {
     movementType,
     reason,
     selectedWarehouse,
-    searchQuery,
+    debouncedSearchQuery,
   ]);
 
   useEffect(() => {
@@ -196,13 +211,15 @@ export default function StockMovementsPage() {
   }, [fetchWarehouses]);
 
   useEffect(() => {
-    fetchMovements();
+    const controller = new AbortController();
+    void fetchMovements(controller.signal);
+    return () => controller.abort();
   }, [fetchMovements]);
 
   // Reset to page 1 on filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [period, startDate, endDate, singleDate, movementType, reason, selectedWarehouse, searchQuery, pageSize]);
+  }, [period, startDate, endDate, singleDate, movementType, reason, selectedWarehouse, debouncedSearchQuery, pageSize]);
 
   function getReasonBadge(mReason: StockMovementItem["reason"]) {
     switch (mReason) {

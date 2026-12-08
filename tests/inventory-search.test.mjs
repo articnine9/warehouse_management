@@ -8,6 +8,10 @@ const source = readFileSync(new URL("../app/api/inventory/route.ts", import.meta
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
 }).outputText;
+const searchLib = {};
+new Function("exports", ts.transpileModule(readFileSync(new URL("../lib/search.ts", import.meta.url), "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+}).outputText)(searchLib);
 
 function loadRoute(user = { role: "ADMIN" }) {
   const calls = {};
@@ -35,6 +39,7 @@ function loadRoute(user = { role: "ADMIN" }) {
   };
   const modules = {
     "@/lib/mongodb": { connectDB: async () => {} },
+    "@/lib/search": searchLib,
     "@/lib/auth": {
       requireSessionUser: async () => user,
       getUserWarehouseId: (value) => value.warehouseId,

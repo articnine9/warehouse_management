@@ -44,6 +44,7 @@ import { useAuth } from "@/app/components/AuthProvider";
 import IssueBillModal, { IssueBillData } from "@/app/components/IssueBillModal";
 import Pagination from "@/app/components/Pagination";
 import SearchableSelect from "@/app/components/SearchableSelect";
+import { matchesSearch, prepareSearchQuery } from "@/lib/search";
 
 type RenewalHistoryRecord = {
   renewalNumber: number;
@@ -353,6 +354,7 @@ export default function ReturnsRenewalsPage() {
 
   // Filtered & Sorted items
   const filteredItems = useMemo(() => {
+    const prepared = prepareSearchQuery(searchQuery);
     return items
       .filter((item) => {
         // Tab filtering
@@ -378,18 +380,22 @@ export default function ReturnsRenewalsPage() {
           if (!matchEmp) return false;
         }
 
-        // Text search
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase().trim();
-          const match =
-            item.productName.toLowerCase().includes(q) ||
-            item.sku.toLowerCase().includes(q) ||
-            (item.serialNumber && item.serialNumber.toLowerCase().includes(q)) ||
-            item.issueNumber.toLowerCase().includes(q) ||
-            item.employeeName.toLowerCase().includes(q) ||
-            (item.employeeDepartment && item.employeeDepartment.toLowerCase().includes(q)) ||
-            (item.siteName && item.siteName.toLowerCase().includes(q)) ||
-            (item.serviceNotes && item.serviceNotes.toLowerCase().includes(q));
+        // Space & separator-insensitive text search
+        if (!prepared.isEmpty) {
+          const match = matchesSearch(prepared, [
+            item.productName,
+            item.sku,
+            item.serialNumber,
+            item.issueNumber,
+            item.employeeName,
+            item.employeeDepartment,
+            item.employeePhone,
+            item.employeeEmail,
+            item.warehouseName,
+            item.rackName,
+            item.siteName,
+            item.serviceNotes,
+          ]);
           if (!match) return false;
         }
 

@@ -9,6 +9,7 @@ import Invoice from "@/models/Invoice";
 import Inventory from "@/models/Inventory";
 import { isValidObjectId } from "mongoose";
 import { movementProductType } from "@/lib/movementProductType";
+import { buildMongoFieldSearchFilter } from "@/lib/search";
 
 function getPeriodDateRange(period?: string | null, startDate?: string | null, endDate?: string | null, singleDate?: string | null) {
   const now = new Date();
@@ -265,18 +266,23 @@ export async function GET(request: Request) {
       filter.reason = reasonParam;
     }
 
-    // Search query
+    // Space & separator-insensitive multi-token search query
     if (queryParam?.trim()) {
-      const regex = new RegExp(queryParam.trim(), "i");
-      filter.$or = [
-        { productName: regex },
-        { sku: regex },
-        { serialNumber: regex },
-        { entityName: regex },
-        { referenceNumber: regex },
-        { warehouseName: regex },
-        { rackName: regex },
-      ];
+      const searchFilter = buildMongoFieldSearchFilter(queryParam, [
+        "productName",
+        "sku",
+        "category",
+        "serialNumber",
+        "entityName",
+        "referenceNumber",
+        "warehouseName",
+        "rackName",
+        "notes",
+        "performedByName",
+      ]);
+      if (searchFilter) {
+        Object.assign(filter, searchFilter);
+      }
     }
 
     const page = Math.max(1, parseInt(pageParam || "1", 10));

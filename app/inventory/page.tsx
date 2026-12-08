@@ -13,6 +13,7 @@ import Pagination from "@/app/components/Pagination";
 import WarningPopup from "@/app/components/WarningPopup";
 import ProductHistoryModal from "@/app/components/ProductHistoryModal";
 import AddInventoryModal from "@/app/components/AddInventoryModal";
+import { filterAndRankBySearch } from "@/lib/search";
 
 type Product = {
   _id: string;
@@ -381,9 +382,24 @@ function InventoryContent() {
   const outOfStockCount = statusProductCounts.OUT_OF_STOCK;
   const lowOutCount = statusProductCounts.LOW_OUT;
 
-  // Filtered inventory list
+  // Map rackId -> zone name/code so inventory search can also match by zone
+  const rackZoneMap = useMemo(() => {
+    const zoneById = new Map(zones.map((z) => [z._id, z]));
+    const map = new Map<string, { name?: string; code?: string }>();
+    for (const r of racks) {
+      if (r.zoneId && typeof r.zoneId === "object") {
+        map.set(r._id, { name: r.zoneId.name, code: r.zoneId.code });
+      } else if (typeof r.zoneId === "string" && zoneById.has(r.zoneId)) {
+        const z = zoneById.get(r.zoneId)!;
+        map.set(r._id, { name: z.name, code: z.code });
+      }
+    }
+    return map;
+  }, [racks, zones]);
+
+  // Filtered and relevance-ranked inventory list
   const filteredInventory = useMemo(() => {
-    return inventory.filter((item) => {
+    const scoped = inventory.filter((item) => {
       // Status Filter
       let matchesStatus = true;
       if (statusFilter === "AVAILABLE") matchesStatus = item.status === "AVAILABLE";
@@ -398,26 +414,27 @@ function InventoryContent() {
         matchesWarehouse = item.warehouseId?._id === selectedWarehouseFilter;
       }
 
-      // Search Query
-      let matchesSearch = true;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const pName = item.productId?.name?.toLowerCase() || "";
-        const pSku = item.productId?.sku?.toLowerCase() || "";
-        const wName = item.warehouseId?.name?.toLowerCase() || "";
-        const rName = item.rackId?.name?.toLowerCase() || "";
-        const rCode = item.rackId?.code?.toLowerCase() || "";
-        matchesSearch =
-          pName.includes(q) ||
-          pSku.includes(q) ||
-          wName.includes(q) ||
-          rName.includes(q) ||
-          rCode.includes(q);
-      }
-
-      return matchesStatus && matchesWarehouse && matchesSearch;
+      return matchesStatus && matchesWarehouse;
     });
-  }, [inventory, statusFilter, selectedWarehouseFilter, searchQuery]);
+
+    return filterAndRankBySearch(
+      scoped,
+      searchQuery,
+      (item) => [item.productId?.name, item.productId?.sku],
+      (item) => {
+        const z = item.rackId?._id ? rackZoneMap.get(item.rackId._id) : undefined;
+        return [
+          item.productId?.category,
+          item.warehouseId?.name,
+          item.warehouseId?.code,
+          z?.name,
+          z?.code,
+          item.rackId?.name,
+          item.rackId?.code,
+        ];
+      }
+    );
+  }, [inventory, rackZoneMap, statusFilter, selectedWarehouseFilter, searchQuery]);
 
   // Reset page when filters change
   useEffect(() => {
